@@ -1,0 +1,50 @@
+x-app-common: &app-common
+  image: url-shortener-app:phase2
+  build: .
+  environment:
+    PORT: 4000
+    MONGO_URI: mongodb://mongo:27017/url_shortener
+    REDIS_URL: redis://redis:6379
+  depends_on:
+    - mongo
+    - redis
+
+services:
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./docker-nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - app1
+      - app2
+      - app3
+      - app4
+      - app5
+
+  app1:
+    <<: *app-common
+
+  app2:
+    <<: *app-common
+
+  app3:
+    <<: *app-common
+
+  app4:
+    <<: *app-common
+
+  app5:
+    <<: *app-common
+
+  mongo:
+    image: mongo:8
+    volumes:
+      - mongo_data:/data/db
+
+  redis:
+    image: redis:alpine
+
+volumes:
+  mongo_data:
