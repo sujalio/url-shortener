@@ -1,0 +1,11 @@
+{
+  "name": "url-shortener-redirect-service",
+  "version": "1.0.0",
+  "private": true,
+  "main": "server.js",
+  "type": "commonjs",
+  "dependencies": {
+    "express": "^5.2.1",
+    "redis": "^6.2.1"
+  }
+}
