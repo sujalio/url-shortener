@@ -4,7 +4,11 @@
   "private": true,
   "main": "server.js",
   "type": "commonjs",
+  "scripts": {
+    "test": "node --test"
+  },
   "dependencies": {
+    "@prometheus-io/client": "^0.16.1",
     "kafkajs": "^2.2.4",
     "mongoose": "^9.10.1"
   }

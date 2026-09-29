@@ -1,4 +1,5 @@
 const { Kafka, Partitioners } = require("kafkajs");
+const { log, metrics } = require("../observability");
 
 const brokers = (process.env.KAFKA_BROKERS || "localhost:9092")
     .split(",")
@@ -34,11 +35,13 @@ const connectKafka = async () => {
         connectionPromise = producer.connect()
             .then(() => {
                 connected = true;
-                console.log("Kafka producer connected successfully");
+                log("info", "kafka_producer_connected");
                 return true;
             })
             .catch((error) => {
-                console.error("Kafka producer connection failed...", error.message);
+                log("error", "kafka_producer_connection_failed", {
+                    error: error.message
+                });
                 return false;
             })
             .finally(() => {
@@ -49,15 +52,36 @@ const connectKafka = async () => {
     return connectionPromise;
 };
 
-const publishRedirectEvent = async (event) => {
-    const isConnected = await connectKafka();
+const createPublisher = ({
+    producerClient,
+    connect,
+    publishWaitTimeoutMs = PUBLISH_WAIT_TIMEOUT_MS,
+    serviceLog = log,
+    serviceMetrics = metrics
+}) => async (event, { requestId } = {}) => {
+    const isConnected = await connect();
+    let failureRecorded = false;
+    const recordFailure = (failureEvent, error) => {
+        if (failureRecorded) {
+            return;
+        }
+
+        failureRecorded = true;
+        serviceMetrics.kafkaPublishFailures.inc();
+        serviceLog("error", failureEvent, {
+            requestId,
+            shortCode: event.shortCode,
+            error
+        });
+    };
+
     if (!isConnected) {
-        console.error("Redirect event was not published because Kafka is unavailable");
+        recordFailure("kafka_publish_unavailable", "Kafka is unavailable");
         return false;
     }
 
     let timeoutId;
-    const sendResult = producer.send({
+    const sendResult = producerClient.send({
         topic,
         messages: [
             { value: JSON.stringify(event) }
@@ -65,14 +89,14 @@ const publishRedirectEvent = async (event) => {
     }).then(
         () => ({ published: true }),
         (error) => {
-            console.error("Failed to publish redirect event...", error.message);
+            recordFailure("kafka_publish_failed", error.message);
             return { published: false, error };
         }
     );
     const timeoutResult = new Promise((resolve) => {
         timeoutId = setTimeout(() => {
             resolve({ published: false, timedOut: true });
-        }, PUBLISH_WAIT_TIMEOUT_MS);
+        }, publishWaitTimeoutMs);
     });
 
     const result = await Promise.race([sendResult, timeoutResult]);
@@ -83,12 +107,18 @@ const publishRedirectEvent = async (event) => {
     }
 
     if (result.timedOut) {
-        console.error(
-            `Kafka publish exceeded ${PUBLISH_WAIT_TIMEOUT_MS}ms; continuing redirect`
+        recordFailure(
+            "kafka_publish_timed_out",
+            `Publish exceeded ${publishWaitTimeoutMs}ms`
         );
     }
 
     return false;
 };
 
-module.exports = { connectKafka, publishRedirectEvent };
+const publishRedirectEvent = createPublisher({
+    producerClient: producer,
+    connect: connectKafka
+});
+
+module.exports = { connectKafka, createPublisher, publishRedirectEvent };

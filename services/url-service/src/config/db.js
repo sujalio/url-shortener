@@ -1,11 +1,12 @@
 const mongoose = require("mongoose");
+const { log } = require("../observability");
 
 const connectMongoDB = async () => {
     try {
         await mongoose.connect(process.env.MONGO_URI);
-        console.log("MongoDB Connected successfully...");
+        log("info", "mongodb_connected");
     } catch (error) {
-        console.error("MongoDB connection failed...", error.message);
+        log("error", "mongodb_connection_failed", { error: error.message });
         process.exit(1);
     }
 };

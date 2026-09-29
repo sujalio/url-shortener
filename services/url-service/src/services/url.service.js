@@ -7,9 +7,7 @@ exports.createShortUrl = async (originalUrl) => {
     }
 
     const id = await repository.create(originalUrl);
-    console.log("ID from original URL:", id);
     const shortCode = base62.encode(id);
-    console.log("Short code generated:", shortCode);
     await repository.updatedCode(id, shortCode);
 
     return {

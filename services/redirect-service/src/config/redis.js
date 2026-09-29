@@ -1,4 +1,5 @@
 const redis = require("redis");
+const { log } = require("../observability");
 
 const client = redis.createClient({
     url: process.env.REDIS_URL || "redis://localhost:6379",
@@ -9,12 +10,12 @@ const client = redis.createClient({
 });
 
 client.on("error", (err) => {
-    console.error("Redis error:", err);
+    log("error", "redis_error", { error: err.message });
 });
 
 const connectRedis = async () => {
     await client.connect();
-    console.log("Redis connected successfully");
+    log("info", "redis_connected");
 };
 
 module.exports = { client, connectRedis };

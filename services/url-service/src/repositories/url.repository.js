@@ -12,17 +12,14 @@ const getNextSequence = async () => {
 
 exports.create = async (originalUrl) => {
     const numericId = await getNextSequence();
-    console.log("Creating URL in DB...", originalUrl);
     await Url.create({
         _id: numericId,
         originalUrl
     });
-    console.log("URL created in DB...");
     return numericId;
 };
 
 exports.updatedCode = async (id, code) => {
-    console.log("Updating short code");
     return Url.findByIdAndUpdate(id, {shortCode: code});
 };
 

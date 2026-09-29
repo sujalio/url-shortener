@@ -1,5 +1,6 @@
 const { Kafka, Partitioners } = require("kafkajs");
 const RedirectEvent = require("./redirect-event.model");
+const { log, metrics } = require("./observability");
 
 const brokers = (process.env.KAFKA_BROKERS || "localhost:9092")
     .split(",")
@@ -27,6 +28,16 @@ const consumer = kafka.consumer({ groupId });
 const dlqProducer = kafka.producer({
     allowAutoTopicCreation: false,
     createPartitioner: Partitioners.DefaultPartitioner
+});
+let kafkaReady = false;
+
+consumer.on(consumer.events.CONNECT, () => {
+    kafkaReady = true;
+    log("info", "kafka_consumer_connected");
+});
+consumer.on(consumer.events.DISCONNECT, () => {
+    kafkaReady = false;
+    log("warn", "kafka_consumer_disconnected");
 });
 
 class InvalidEventError extends Error {}
@@ -59,24 +70,39 @@ const parseEvent = (message) => {
     };
 };
 
-const persistWithRetry = async (message) => {
+const persistWithRetry = async (message, {
+    model = RedirectEvent,
+    wait = delay,
+    serviceLog = log,
+    serviceMetrics = metrics
+} = {}) => {
     let lastError;
 
     for (let attempt = 1; attempt <= PERSISTENCE_MAX_ATTEMPTS; attempt += 1) {
         try {
             const event = parseEvent(message);
-            await RedirectEvent.create(event);
-            console.log("Analytics event persisted for code:", event.shortCode);
+            await model.create(event);
+            serviceMetrics.eventsPersisted.inc();
+            serviceLog("info", "analytics_event_persisted", {
+                shortCode: event.shortCode
+            });
             return { persisted: true };
         } catch (error) {
             lastError = error;
-            console.error(
-                `Analytics persistence attempt ${attempt}/${PERSISTENCE_MAX_ATTEMPTS} failed:`,
-                error.message
-            );
+            const invalid = error instanceof InvalidEventError;
+            if (!invalid) {
+                serviceMetrics.persistenceFailures.inc();
+            }
+            serviceLog("error", invalid
+                ? "invalid_analytics_event_attempt_failed"
+                : "analytics_persistence_attempt_failed", {
+                attempt,
+                maxAttempts: PERSISTENCE_MAX_ATTEMPTS,
+                error: error.message
+            });
 
             if (attempt < PERSISTENCE_MAX_ATTEMPTS) {
-                await delay(PERSISTENCE_RETRY_DELAY_MS * attempt);
+                await wait(PERSISTENCE_RETRY_DELAY_MS * attempt);
             }
         }
     }
@@ -88,8 +114,14 @@ const persistWithRetry = async (message) => {
     };
 };
 
-const publishToDlq = async ({ batch, message, error }) => {
-    await dlqProducer.send({
+const publishToDlq = async ({
+    batch,
+    message,
+    error,
+    producerClient = dlqProducer,
+    serviceMetrics = metrics
+}) => {
+    await producerClient.send({
         topic: dlqTopic,
         messages: [
             {
@@ -104,6 +136,7 @@ const publishToDlq = async ({ batch, message, error }) => {
             }
         ]
     });
+    serviceMetrics.dlqEvents.inc();
 };
 
 const retryUncommittedMessage = ({ batch, message, pause }) => {
@@ -118,7 +151,7 @@ const retryUncommittedMessage = ({ batch, message, pause }) => {
         try {
             resume();
         } catch (error) {
-            console.error("Failed to resume analytics consumer:", error.message);
+            log("error", "analytics_consumer_resume_failed", { error: error.message });
         }
     }, CONSUMER_RECOVERY_DELAY_MS);
 };
@@ -173,17 +206,26 @@ const startConsumer = async () => {
                 if (!result.persisted && result.invalid) {
                     try {
                         await publishToDlq({ batch, message, error: result.error });
-                        console.error("Invalid analytics event published to DLQ");
+                        log("warn", "invalid_event_published_to_dlq", {
+                            partition: batch.partition,
+                            offset: message.offset,
+                            error: result.error.message
+                        });
                     } catch (error) {
-                        console.error("DLQ publish failed; event remains uncommitted:", error.message);
+                        log("error", "dlq_publish_failed", {
+                            partition: batch.partition,
+                            offset: message.offset,
+                            error: error.message
+                        });
                         retryUncommittedMessage({ batch, message, pause });
                         return;
                     }
                 } else if (!result.persisted) {
-                    console.error(
-                        "Analytics MongoDB unavailable; event remains uncommitted:",
-                        result.error.message
-                    );
+                    log("error", "analytics_event_uncommitted", {
+                        partition: batch.partition,
+                        offset: message.offset,
+                        error: result.error.message
+                    });
                     retryUncommittedMessage({ batch, message, pause });
                     return;
                 }
@@ -202,4 +244,10 @@ const startConsumer = async () => {
     });
 };
 
-module.exports = { startConsumer };
+module.exports = {
+    isKafkaReady: () => kafkaReady,
+    parseEvent,
+    persistWithRetry,
+    publishToDlq,
+    startConsumer
+};
