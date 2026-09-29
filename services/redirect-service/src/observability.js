@@ -101,7 +101,8 @@ const createReadyHandler = ({ redisClient, urlServiceUrl, fetchImpl = fetch }) =
         } catch (error) {
             log("warn", "readiness_url_service_failed", {
                 requestId: req.requestId,
-                error: error.message
+                errorName: error.name,
+                errorCode: error.code
             });
         }
 

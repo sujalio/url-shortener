@@ -3,7 +3,7 @@ const { log, metrics } = require("../observability");
 
 exports.shortenUrl = async (req, res, next) => {
     try {
-        const result = await urlService.createShortUrl(req.body.originalUrl);
+        const result = await urlService.createShortUrl(req.body?.originalUrl);
         metrics.urlsCreated.inc();
         log("info", "short_url_created", { requestId: req.requestId });
         res.json(result);

@@ -98,7 +98,8 @@ const persistWithRetry = async (message, {
                 : "analytics_persistence_attempt_failed", {
                 attempt,
                 maxAttempts: PERSISTENCE_MAX_ATTEMPTS,
-                error: error.message
+                errorName: error.name,
+                errorCode: error.code
             });
 
             if (attempt < PERSISTENCE_MAX_ATTEMPTS) {
@@ -151,7 +152,10 @@ const retryUncommittedMessage = ({ batch, message, pause }) => {
         try {
             resume();
         } catch (error) {
-            log("error", "analytics_consumer_resume_failed", { error: error.message });
+            log("error", "analytics_consumer_resume_failed", {
+                errorName: error.name,
+                errorCode: error.code
+            });
         }
     }, CONSUMER_RECOVERY_DELAY_MS);
 };
@@ -209,13 +213,15 @@ const startConsumer = async () => {
                         log("warn", "invalid_event_published_to_dlq", {
                             partition: batch.partition,
                             offset: message.offset,
-                            error: result.error.message
+                            errorName: result.error.name,
+                            errorCode: result.error.code
                         });
                     } catch (error) {
                         log("error", "dlq_publish_failed", {
                             partition: batch.partition,
                             offset: message.offset,
-                            error: error.message
+                            errorName: error.name,
+                            errorCode: error.code
                         });
                         retryUncommittedMessage({ batch, message, pause });
                         return;
@@ -224,7 +230,8 @@ const startConsumer = async () => {
                     log("error", "analytics_event_uncommitted", {
                         partition: batch.partition,
                         offset: message.offset,
-                        error: result.error.message
+                        errorName: result.error.name,
+                        errorCode: result.error.code
                     });
                     retryUncommittedMessage({ batch, message, pause });
                     return;

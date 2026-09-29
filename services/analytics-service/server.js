@@ -13,6 +13,9 @@ const PORT = process.env.PORT || 4000;
     });
     log("info", "service_started", { port: Number(PORT) });
 })().catch((error) => {
-    log("error", "service_start_failed", { error: error.message });
+    log("error", "service_start_failed", {
+        errorName: error.name,
+        errorCode: error.code
+    });
     process.exitCode = 1;
 });

@@ -10,7 +10,10 @@ const client = redis.createClient({
 });
 
 client.on("error", (err) => {
-    log("error", "redis_error", { error: err.message });
+    log("error", "redis_error", {
+        errorName: err.name,
+        errorCode: err.code
+    });
 });
 
 const connectRedis = async () => {

@@ -10,6 +10,7 @@ const {
 
 const app = express();
 
+app.disable("x-powered-by");
 app.use(requestMiddleware);
 app.get("/health", healthHandler);
 app.get("/ready", createReadyHandler({

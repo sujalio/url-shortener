@@ -40,7 +40,8 @@ const connectKafka = async () => {
             })
             .catch((error) => {
                 log("error", "kafka_producer_connection_failed", {
-                    error: error.message
+                    errorName: error.name,
+                    errorCode: error.code
                 });
                 return false;
             })
@@ -71,12 +72,13 @@ const createPublisher = ({
         serviceLog("error", failureEvent, {
             requestId,
             shortCode: event.shortCode,
-            error
+            errorName: error?.name,
+            errorCode: error?.code
         });
     };
 
     if (!isConnected) {
-        recordFailure("kafka_publish_unavailable", "Kafka is unavailable");
+        recordFailure("kafka_publish_unavailable");
         return false;
     }
 
@@ -89,7 +91,7 @@ const createPublisher = ({
     }).then(
         () => ({ published: true }),
         (error) => {
-            recordFailure("kafka_publish_failed", error.message);
+            recordFailure("kafka_publish_failed", error);
             return { published: false, error };
         }
     );
@@ -108,8 +110,7 @@ const createPublisher = ({
 
     if (result.timedOut) {
         recordFailure(
-            "kafka_publish_timed_out",
-            `Publish exceeded ${publishWaitTimeoutMs}ms`
+            "kafka_publish_timed_out"
         );
     }
 

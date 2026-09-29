@@ -39,6 +39,7 @@ const createRedirectService = ({
                     const notFoundError = new Error(responseBody.message);
                     notFoundError.status = response.status;
                     notFoundError.retryable = false;
+                    notFoundError.expose = true;
                     throw notFoundError;
                 }
 
@@ -54,7 +55,8 @@ const createRedirectService = ({
                     shortCode: code,
                     attempt,
                     maxAttempts: URL_SERVICE_MAX_ATTEMPTS,
-                    error: error.message
+                    errorName: error.name,
+                    errorCode: error.code
                 });
 
                 if (attempt < URL_SERVICE_MAX_ATTEMPTS) {
@@ -67,6 +69,7 @@ const createRedirectService = ({
         const unavailableError = new Error("URL Service is temporarily unavailable");
         unavailableError.status = 503;
         unavailableError.cause = lastError;
+        unavailableError.expose = true;
         throw unavailableError;
     };
 
@@ -83,7 +86,8 @@ const createRedirectService = ({
                 serviceLog("warn", "redis_get_failed", {
                     requestId,
                     shortCode: code,
-                    error: error.message
+                    errorName: error.name,
+                    errorCode: error.code
                 });
             }
         } else {
@@ -107,7 +111,8 @@ const createRedirectService = ({
                 serviceLog("warn", "redis_set_failed", {
                     requestId,
                     shortCode: code,
-                    error: error.message
+                    errorName: error.name,
+                    errorCode: error.code
                 });
             }
         }
