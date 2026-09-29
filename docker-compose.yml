@@ -12,7 +12,7 @@ x-url-service-common: &url-service-common
         - url-service
 
 x-redirect-service-common: &redirect-service-common
-  image: url-shortener-redirect-service:phase4
+  image: url-shortener-redirect-service:phase5
   build: ./services/redirect-service
   environment:
     PORT: 4000
@@ -56,12 +56,13 @@ services:
     <<: *redirect-service-common
 
   analytics-service:
-    image: url-shortener-analytics-service:phase4
+    image: url-shortener-analytics-service:phase5
     build: ./services/analytics-service
     environment:
       MONGO_URI: mongodb://mongo:27017/url_shortener_analytics
       KAFKA_BROKERS: kafka:9092
       KAFKA_TOPIC: redirect-events
+      KAFKA_DLQ_TOPIC: redirect-events-dlq
       KAFKA_CONSUMER_GROUP: analytics-service
     depends_on:
       - kafka
