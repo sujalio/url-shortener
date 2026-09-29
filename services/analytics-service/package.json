@@ -1,0 +1,11 @@
+{
+  "name": "url-shortener-analytics-service",
+  "version": "1.0.0",
+  "private": true,
+  "main": "server.js",
+  "type": "commonjs",
+  "dependencies": {
+    "kafkajs": "^2.2.4",
+    "mongoose": "^9.10.1"
+  }
+}
