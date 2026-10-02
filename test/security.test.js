@@ -86,6 +86,61 @@ test("analytics query is available through Nginx for a code with a known click",
     assert.equal(response.headers.get("x-content-type-options"), "nosniff");
 });
 
+test("expiration stops redirects and events while preserving historical analytics", async () => {
+    const expiresAt = new Date(Date.now() + 12000).toISOString();
+    const created = await postJson({
+        originalUrl: "https://example.com/expiration-integration",
+        expiresAt
+    });
+    assert.equal(created.status, 200);
+    const creation = await created.json();
+    assert.equal(creation.expiresAt, expiresAt);
+    const shortCode = new URL(creation.shortuRL).pathname.split("/").pop();
+
+    const before = await fetch(`${BASE_URL}/api/url/${shortCode}`, {
+        redirect: "manual"
+    });
+    assert.equal(before.status, 302);
+    assert.equal(before.headers.get("location"),
+        "https://example.com/expiration-integration");
+
+    let analytics;
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+        const response = await fetch(`${BASE_URL}/api/analytics/${shortCode}`);
+        assert.equal(response.status, 200);
+        analytics = await response.json();
+        if (analytics.totalClicks === 1) {
+            break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    assert.equal(analytics.totalClicks, 1);
+    assert.equal(analytics.clicksLast7Days, 1);
+
+    await new Promise((resolve) => setTimeout(
+        resolve,
+        Math.max(0, Date.parse(expiresAt) - Date.now() + 100)
+    ));
+    const expiredFromCache = await fetch(`${BASE_URL}/api/url/${shortCode}`, {
+        redirect: "manual"
+    });
+    assert.equal(expiredFromCache.status, 410);
+    assert.deepEqual(await expiredFromCache.json(), { message: "URL has expired" });
+
+    const expiredFromSource = await fetch(`${BASE_URL}/api/url/${shortCode}`, {
+        redirect: "manual"
+    });
+    assert.equal(expiredFromSource.status, 410);
+    assert.deepEqual(await expiredFromSource.json(), { message: "URL has expired" });
+
+    const historical = await fetch(`${BASE_URL}/api/analytics/${shortCode}`);
+    assert.equal(historical.status, 200);
+    const history = await historical.json();
+    assert.equal(history.totalClicks, 1);
+    assert.equal(history.clicksLast7Days, 1);
+    assert.equal(history.dailyClicks.reduce((sum, day) => sum + day.clicks, 0), 1);
+});
+
 test("URL creation rate limit returns 429 after the configured burst", async () => {
     const responses = await Promise.all(
         Array.from({ length: 120 }, () => postJson({}))

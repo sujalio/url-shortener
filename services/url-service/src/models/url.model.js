@@ -4,6 +4,7 @@ const UrlSchema = new mongoose.Schema({
     _id: Number,
     originalUrl: {type: String, required: true},
     shortCode: {type: String, unique: true, sparse: true},
+    expiresAt: {type: Date, default: null},
     createdAt : {type : Date, default: Date.now},
     clickCount: {type: Number, default: 0}
 });

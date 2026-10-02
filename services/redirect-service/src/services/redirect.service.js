@@ -9,14 +9,62 @@ const delay = (milliseconds) => new Promise((resolve) => {
     setTimeout(resolve, milliseconds);
 });
 
+const parseUrlMetadata = (value) => {
+    try {
+        const metadata = typeof value === "string" ? JSON.parse(value) : value;
+        if (!metadata || typeof metadata !== "object" ||
+            typeof metadata.originalUrl !== "string" || !metadata.originalUrl ||
+            !(metadata.expiresAt === null ||
+                (typeof metadata.expiresAt === "string" &&
+                    !Number.isNaN(new Date(metadata.expiresAt).getTime())))) {
+            return null;
+        }
+        return {
+            originalUrl: metadata.originalUrl,
+            expiresAt: metadata.expiresAt
+        };
+    } catch (error) {
+        return null;
+    }
+};
+
+const expiredError = () => {
+    const error = new Error("URL has expired");
+    error.status = 410;
+    error.expose = true;
+    error.retryable = false;
+    return error;
+};
+
 const createRedirectService = ({
     redisClient = client,
     fetchImpl = fetch,
     wait = delay,
     urlServiceUrl = process.env.URL_SERVICE_URL,
     serviceLog = log,
-    serviceMetrics = metrics
+    serviceMetrics = metrics,
+    now = () => Date.now()
 } = {}) => {
+    const isExpired = (metadata) => metadata.expiresAt !== null &&
+        new Date(metadata.expiresAt).getTime() <= now();
+
+    const deleteExpiredCache = async (code, requestId) => {
+        try {
+            await redisClient.del(code);
+            serviceLog("info", "expired_cache_entry_deleted", {
+                requestId,
+                shortCode: code
+            });
+        } catch (error) {
+            serviceLog("warn", "expired_cache_delete_failed", {
+                requestId,
+                shortCode: code,
+                errorName: error.name,
+                errorCode: error.code
+            });
+        }
+    };
+
     const getFromUrlService = async (code, requestId) => {
         let lastError;
 
@@ -31,8 +79,13 @@ const createRedirectService = ({
                 );
                 const responseBody = await response.json().catch(() => null);
 
-                if (response.ok && responseBody?.originalUrl) {
-                    return responseBody.originalUrl;
+                if (response.status === 410) {
+                    throw expiredError();
+                }
+
+                const metadata = parseUrlMetadata(responseBody);
+                if (response.ok && metadata) {
+                    return metadata;
                 }
 
                 if (responseBody?.message === "URL Not Found...") {
@@ -75,19 +128,31 @@ const createRedirectService = ({
 
     const getOriginalUrl = async (code, { requestId } = {}) => {
         if (redisClient.isReady) {
+            let cachedURL;
             try {
-                const cachedURL = await redisClient.get(code);
-                if (cachedURL) {
-                    serviceMetrics.cacheHits.inc();
-                    serviceLog("info", "cache_hit", { requestId, shortCode: code });
-                    return cachedURL;
-                }
+                cachedURL = await redisClient.get(code);
             } catch (error) {
                 serviceLog("warn", "redis_get_failed", {
                     requestId,
                     shortCode: code,
                     errorName: error.name,
                     errorCode: error.code
+                });
+            }
+            if (cachedURL) {
+                const metadata = parseUrlMetadata(cachedURL);
+                if (metadata) {
+                    serviceMetrics.cacheHits.inc();
+                    serviceLog("info", "cache_hit", { requestId, shortCode: code });
+                    if (isExpired(metadata)) {
+                        await deleteExpiredCache(code, requestId);
+                        throw expiredError();
+                    }
+                    return metadata.originalUrl;
+                }
+                serviceLog("info", "legacy_cache_entry_ignored", {
+                    requestId,
+                    shortCode: code
                 });
             }
         } else {
@@ -101,11 +166,14 @@ const createRedirectService = ({
             throw new Error("URL_SERVICE_URL is required...");
         }
 
-        const originalUrl = await getFromUrlService(code, requestId);
+        const metadata = await getFromUrlService(code, requestId);
+        if (isExpired(metadata)) {
+            throw expiredError();
+        }
 
         if (redisClient.isReady) {
             try {
-                await redisClient.set(code, originalUrl);
+                await redisClient.set(code, JSON.stringify(metadata));
                 serviceLog("info", "cache_populated", { requestId, shortCode: code });
             } catch (error) {
                 serviceLog("warn", "redis_set_failed", {
@@ -117,7 +185,14 @@ const createRedirectService = ({
             }
         }
 
-        return originalUrl;
+        if (isExpired(metadata)) {
+            if (redisClient.isReady) {
+                await deleteExpiredCache(code, requestId);
+            }
+            throw expiredError();
+        }
+
+        return metadata.originalUrl;
     };
 
     return { getOriginalUrl };

@@ -29,7 +29,11 @@ const postJson = (baseUrl, body) => fetch(`${baseUrl}/api/url/shorten`, {
 
 test("creates a short URL with the existing response format", async () => {
     let update;
-    repository.create = async () => 63;
+    let expiration;
+    repository.create = async (url, expiresAt) => {
+        expiration = expiresAt;
+        return 63;
+    };
     repository.updatedCode = async (id, code) => {
         update = { id, code };
     };
@@ -37,7 +41,42 @@ test("creates a short URL with the existing response format", async () => {
     const result = await urlService.createShortUrl("https://example.com/test");
 
     assert.deepEqual(result, { shortuRL: "http://localhost:8080/api/url/11" });
+    assert.equal(expiration, null);
     assert.deepEqual(update, { id: 63, code: "11" });
+});
+
+test("creates a URL with a future expiration and preserves it in the response", async () => {
+    let storedExpiration;
+    repository.create = async (url, expiresAt) => {
+        storedExpiration = expiresAt;
+        return 63;
+    };
+    repository.updatedCode = async () => {};
+
+    const result = await urlService.createShortUrl(
+        "https://example.com/expiring",
+        "2026-10-10T18:00:00Z",
+        { now: () => new Date("2026-10-02T00:00:00Z") }
+    );
+
+    assert.equal(storedExpiration.toISOString(), "2026-10-10T18:00:00.000Z");
+    assert.deepEqual(result, {
+        shortuRL: "http://localhost:8080/api/url/11",
+        expiresAt: "2026-10-10T18:00:00.000Z"
+    });
+});
+
+test("rejects malformed and past expiration values before storage", async () => {
+    repository.create = async () => assert.fail("Invalid expiration reached storage");
+    for (const value of [null, 123, "not-a-date", "2026-02-30T18:00:00Z",
+        "2026-10-10", "2026-10-01T00:00:00Z", "2026-10-02T00:00:00Z"]) {
+        await assert.rejects(
+            urlService.createShortUrl("https://example.com", value, {
+                now: () => new Date("2026-10-02T00:00:00Z")
+            }),
+            (error) => error.status === 400 && error.expose === true
+        );
+    }
 });
 
 test("accepts valid http and https URLs", async () => {
@@ -113,10 +152,59 @@ test("does not expose internal error details", async (t) => {
 test("looks up an existing short code", async () => {
     repository.findByCode = async () => ({ originalUrl: "https://example.com/found" });
 
-    assert.equal(
+    assert.deepEqual(
         await urlService.getOriginalUrl("found"),
-        "https://example.com/found"
+        { originalUrl: "https://example.com/found", expiresAt: null }
     );
+});
+
+test("internal lookup returns future expiration and rejects expired URLs with 410", async () => {
+    repository.findByCode = async () => ({
+        originalUrl: "https://example.com/found",
+        expiresAt: new Date("2026-10-10T18:00:00Z")
+    });
+    const before = await urlService.getOriginalUrl("found", {
+        now: () => new Date("2026-10-10T17:59:59Z")
+    });
+    assert.deepEqual(before, {
+        originalUrl: "https://example.com/found",
+        expiresAt: "2026-10-10T18:00:00.000Z"
+    });
+    await assert.rejects(
+        urlService.getOriginalUrl("found", {
+            now: () => new Date("2026-10-10T18:00:00Z")
+        }),
+        (error) => error.status === 410 && error.message === "URL has expired"
+    );
+});
+
+test("expiration validation and internal lookup use controlled HTTP responses", async (t) => {
+    const baseUrl = await startTestServer(t);
+    const invalid = await postJson(baseUrl, {
+        originalUrl: "https://example.com",
+        expiresAt: "not-a-date"
+    });
+    assert.equal(invalid.status, 400);
+    assert.match((await invalid.json()).message, /Expiration/);
+
+    repository.findByCode = async () => ({
+        originalUrl: "https://example.com/future",
+        expiresAt: new Date("2099-01-01T00:00:00Z")
+    });
+    const future = await fetch(`${baseUrl}/internal/url/future`);
+    assert.equal(future.status, 200);
+    assert.deepEqual(await future.json(), {
+        originalUrl: "https://example.com/future",
+        expiresAt: "2099-01-01T00:00:00.000Z"
+    });
+
+    repository.findByCode = async () => ({
+        originalUrl: "https://example.com/expired",
+        expiresAt: new Date("2020-01-01T00:00:00Z")
+    });
+    const expired = await fetch(`${baseUrl}/internal/url/expired`);
+    assert.equal(expired.status, 410);
+    assert.deepEqual(await expired.json(), { message: "URL has expired" });
 });
 
 test("rejects a nonexistent short code with existing semantics", async () => {

@@ -26,6 +26,7 @@ const httpDuration = new client.Histogram({
 });
 const metrics = {
     redirectSuccesses: counter("redirect_success_total", "Successful redirects"),
+    expiredRedirects: counter("expired_redirect_total", "Expired redirect attempts"),
     redirectErrors: counter("redirect_errors_total", "Redirect errors", ["status_class"]),
     cacheHits: counter("redirect_cache_hits_total", "Redirect cache hits"),
     cacheMisses: counter("redirect_cache_misses_total", "Redirect cache misses"),

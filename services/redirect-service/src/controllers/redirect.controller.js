@@ -25,6 +25,14 @@ const createRedirectController = ({ service, publisher }) => async (req, res, ne
         });
         res.redirect(originalUrl);
     } catch (error) {
+        if (error.status === 410) {
+            metrics.expiredRedirects.inc();
+            log("info", "redirect_expired", {
+                requestId: req.requestId,
+                shortCode: req.params.code,
+                statusCode: 410
+            });
+        }
         next(error);
     }
 };

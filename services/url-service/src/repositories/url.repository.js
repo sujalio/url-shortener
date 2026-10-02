@@ -10,11 +10,12 @@ const getNextSequence = async () => {
     return counter.value;
 };
 
-exports.create = async (originalUrl) => {
+exports.create = async (originalUrl, expiresAt = null) => {
     const numericId = await getNextSequence();
     await Url.create({
         _id: numericId,
-        originalUrl
+        originalUrl,
+        expiresAt
     });
     return numericId;
 };
