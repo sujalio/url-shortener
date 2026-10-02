@@ -5,4 +5,6 @@ const redirectEventSchema = new mongoose.Schema({
     timestamp: {type: Date, required: true}
 });
 
+redirectEventSchema.index({ shortCode: 1, timestamp: 1 });
+
 module.exports = mongoose.model("RedirectEvent", redirectEventSchema);

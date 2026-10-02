@@ -39,6 +39,7 @@ services:
       - redirect-service-1
       - redirect-service-2
       - redirect-service-3
+      - analytics-service
 
   url-service-1:
     <<: *url-service-common

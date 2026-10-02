@@ -51,6 +51,41 @@ test("public edge blocks internal routes and returns security headers", async ()
     assert.equal(response.headers.has("x-powered-by"), false);
 });
 
+test("analytics query is available through Nginx for a code with a known click", async () => {
+    const created = await postJson({
+        originalUrl: "https://example.com/analytics-query-integration"
+    });
+    assert.equal(created.status, 200);
+    const shortCode = new URL((await created.json()).shortuRL).pathname.split("/").pop();
+    const redirected = await fetch(`${BASE_URL}/api/url/${shortCode}`, {
+        redirect: "manual"
+    });
+    assert.equal(redirected.status, 302);
+
+    let response;
+    let body;
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+        response = await fetch(`${BASE_URL}/api/analytics/${shortCode}`, {
+            headers: { "X-Request-ID": "analytics-integration-test" }
+        });
+        assert.equal(response.status, 200);
+        body = await response.json();
+        if (body.totalClicks >= 1) {
+            break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+
+    assert.equal(response.headers.get("x-request-id"), "analytics-integration-test");
+    assert.equal(body.shortCode, shortCode);
+    assert.equal(body.totalClicks, 1);
+    assert.equal(body.clicksLast7Days, 1);
+    assert.equal(body.dailyClicks.length, 1);
+    assert.match(body.dailyClicks[0].date, /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(body.dailyClicks[0].clicks, 1);
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+});
+
 test("URL creation rate limit returns 429 after the configured burst", async () => {
     const responses = await Promise.all(
         Array.from({ length: 120 }, () => postJson({}))
