@@ -301,7 +301,7 @@ The script accepts configuration through k6 environment variables, including `BA
 Example warm-cache run (replace `<code>` with a valid short code):
 
 ```sh
-k6 run -e SCENARIO=warm-cache -e SHORT_CODE=<code> performance/url-shortener.js
+k6 run -e SCENARIO=warm-cache -e SHORT_CODE=YOUR_SHORT_CODE performance/url-shortener.js
 ```
 
 Example URL-creation run:
